@@ -89,6 +89,11 @@ describe("structured failures", () => {
     fetcher.mockResolvedValue(new Response(body, { status: 200 }));
     await expect(new GraphQLClient(config, createMemoryStorage()).request(mutation)).rejects.toMatchObject({ name: "GraphQLRequestError", code: "INVALID_RESPONSE" });
   });
+
+  it("treats data: null without errors as an unreadable reply, not as an answer (#974)", async () => {
+    fetcher.mockResolvedValue(Response.json({ data: null }));
+    await expect(new GraphQLClient(config, createMemoryStorage()).request(mutation)).rejects.toMatchObject({ name: "GraphQLRequestError", code: "INVALID_RESPONSE" });
+  });
   it.each(["getResource", "listResources", "getProjects", "verifyUser"] as const)("does not turn a denied read into an empty result: %s", async method => {
     const graphql = new GraphQLClient(config, createMemoryStorage());
     fetcher.mockResolvedValue(Response.json({ data: null, errors: [denial] }));
