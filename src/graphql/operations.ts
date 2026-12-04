@@ -491,17 +491,30 @@ export const CREATE_PROJECT = gql`
 // existing resource increments its on-hand and accounting quantities.
 export const ADD_RESOURCE_UNITS = gql`
   mutation AddResourceUnits(
-    $agent: ID! $process: ID! $resource: ID! $quantity: Decimal! $unit: ID! $now: DateTime!
+    $agent: ID! $process: ID! $resource: ID! $quantity: Decimal! $unit: ID! $now: DateTime! $note: String!
   ) {
     createEconomicEvent(
       event: {
         action: "produce" outputOf: $process provider: $agent receiver: $agent
-        hasPointInTime: $now resourceInventoriedAs: $resource
+        hasPointInTime: $now resourceInventoriedAs: $resource note: $note
         resourceQuantity: { hasNumericalValue: $quantity hasUnit: $unit }
       }
     ) {
       economicEvent { id resourceInventoriedAs { id onhandQuantity { hasNumericalValue } } }
     }
+  }
+`;
+
+/** The events that changed a resource, to find whether a write whose answer was lost landed. */
+export const RESOURCE_PREVIOUS_EVENTS = gql`
+  query ResourcePreviousEvents($id: ID!) {
+    economicResource(id: $id) { id onhandQuantity { hasNumericalValue } previous { id note } }
+  }
+`;
+
+export const DELETE_PROCESS = gql`
+  mutation DeleteProcess($id: ID!) {
+    deleteProcess(id: $id)
   }
 `;
 

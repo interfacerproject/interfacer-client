@@ -93,7 +93,11 @@ export class GraphQLClient {
       throw invalidResponse();
     }
     if (!isGraphQLResult(result)) throw invalidResponse();
-    return result as GraphQLResult<TData>;
+    // `data: null` with no errors says nothing about what happened: callers
+    // would dereference it. Treat it like any unreadable reply.
+    const r = result as GraphQLResult<TData>;
+    if (r.data == null && !r.errors?.length) throw invalidResponse();
+    return r;
   }
 }
 

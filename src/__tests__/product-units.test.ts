@@ -105,5 +105,58 @@ describe("addUnits", () => {
       return { data: null, errors: [{ message: "you don't have ownership over this resource" }] };
     });
     await expect(resources.addUnits("resource", 2)).rejects.toBeInstanceOf(GraphQLRequestError);
+    // A definite refusal: the empty process made for the units is removed.
+    expect(calls("DeleteProcess")).toHaveLength(1);
+    expect(calls("DeleteProcess")[0][1]).toEqual({ id: "process" });
+  });
+});
+
+describe("addUnits when the answer is lost (#974)", () => {
+  const lost = (landed: boolean, failure: "network" | "http500") => {
+    let note = "";
+    request.mockImplementation(async (query: unknown, vars: unknown) => {
+      const q = String(query);
+      if (q.includes("instanceVariables")) return { data: { instanceVariables } };
+      if (q.includes("createProcess")) return { data: { createProcess: { process: { id: "process" } } } };
+      if (q.includes("AddResourceUnits")) {
+        note = (vars as { note: string }).note;
+        if (failure === "network")
+          throw new GraphQLRequestError([{ message: "Unable to reach the service.", extensions: { code: "NETWORK_ERROR" } }]);
+        return { errors: [{ message: "HTTP 502", extensions: { code: "HTTP_ERROR", httpStatus: 502 } }] };
+      }
+      if (q.includes("ResourcePreviousEvents"))
+        return {
+          data: {
+            economicResource: {
+              id: "resource",
+              onhandQuantity: { hasNumericalValue: landed ? "7" : "5" },
+              previous: [{ id: "older", note: "first units" }, ...(landed ? [{ id: "landed", note }] : [])],
+            },
+          },
+        };
+      return { data: { deleteProcess: true } };
+    });
+  };
+
+  it.each(["network", "http500"] as const)("the write landed (%s): reported once, never counted twice", async failure => {
+    lost(true, failure);
+    await expect(resources.addUnits("resource", 2)).resolves.toEqual({ eventId: "landed", onhand: 7 });
+    expect(calls("AddResourceUnits")).toHaveLength(1);
+    expect(calls("DeleteProcess")).toHaveLength(0);
+  });
+
+  it.each(["network", "http500"] as const)("the write did not land (%s): the error stays, the process is kept", async failure => {
+    lost(false, failure);
+    await expect(resources.addUnits("resource", 2)).rejects.toBeInstanceOf(GraphQLRequestError);
+    // Not known to be empty: an ambiguous failure never deletes anything.
+    expect(calls("DeleteProcess")).toHaveLength(0);
+  });
+
+  it("each call carries its own marker in the event note", async () => {
+    await resources.addUnits("resource", 1);
+    await resources.addUnits("resource", 1);
+    const notes = calls("AddResourceUnits").map(c => (c[1] as { note: string }).note);
+    expect(notes[0]).toMatch(/^1 more units \(ifu-[0-9a-f]{16}\)$/);
+    expect(notes[0]).not.toBe(notes[1]);
   });
 });

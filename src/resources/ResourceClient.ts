@@ -8,7 +8,7 @@ import { InterfacerConfig } from "../config/config";
 import { KeyStorage } from "../config/storage";
 import { getInstanceVariables } from "../graphql/instance-variables";
 import { GraphQLClient } from "../graphql/GraphQLClient";
-import { GraphQLRequestError } from "../graphql/errors";
+import { GraphQLRequestError, type GraphQLResult } from "../graphql/errors";
 import * as GQL from "../graphql/operations";
 import { prefixedTag } from "../tagging/TaggingClient";
 import { TAG_PREFIX } from "../tagging/constants";
@@ -250,25 +250,58 @@ export class ResourceClient {
   async addUnits(resourceId: string, units: number): Promise<{ eventId: string; onhand: number }> {
     assertWholeUnits(units, "units");
     const vars = await this.getInstanceVars();
+    // A marker in the event's note identifies THIS call: if the answer is lost
+    // (network, 5xx, unreadable reply), the write may still have landed, and a
+    // second try would count the units twice. The marker tells which happened.
+    const marker = `ifu-${randomMarker()}`;
     const process = await this.createProcess(`production of ${units} more units`);
-    const res = await this.graphql.request<{
-      createEconomicEvent: {
-        economicEvent: {
-          id: string;
-          resourceInventoriedAs: { id: string; onhandQuantity: { hasNumericalValue: string | number } | null };
-        };
-      };
-    }>(GQL.ADD_RESOURCE_UNITS, {
-      agent: this.userId,
-      process,
-      resource: resourceId,
-      quantity: units,
-      unit: vars.unitOne,
-      now: new Date().toISOString(),
-    });
-    if (res.errors?.length) throw new GraphQLRequestError(res.errors, "addUnits failed");
+    let res: GraphQLResult<AddUnitsData>;
+    try {
+      res = await this.graphql.request<AddUnitsData>(GQL.ADD_RESOURCE_UNITS, {
+        agent: this.userId,
+        process,
+        resource: resourceId,
+        quantity: units,
+        unit: vars.unitOne,
+        now: new Date().toISOString(),
+        note: `${units} more units (${marker})`,
+      });
+    } catch (e) {
+      if (!isAmbiguous(e)) throw e;
+      const landed = await this.findLandedUnits(resourceId, marker);
+      if (landed) return landed;
+      throw e;
+    }
+    if (res.errors?.length) {
+      if (isAmbiguous(new GraphQLRequestError(res.errors))) {
+        const landed = await this.findLandedUnits(resourceId, marker);
+        if (landed) return landed;
+      } else {
+        // Zenflows refused the units (its transaction rolled back): the process
+        // made for them stays empty, so remove it. Best effort.
+        await this.graphql.request(GQL.DELETE_PROCESS, { id: process }).catch(() => undefined);
+      }
+      throw new GraphQLRequestError(res.errors, "addUnits failed");
+    }
     const event = res.data!.createEconomicEvent.economicEvent;
     return { eventId: event.id, onhand: Number(event.resourceInventoriedAs.onhandQuantity?.hasNumericalValue ?? 0) };
+  }
+
+  /** The units event carrying `marker`, if it reached the resource; null if it did not (or can't be told). */
+  private async findLandedUnits(resourceId: string, marker: string): Promise<{ eventId: string; onhand: number } | null> {
+    try {
+      const res = await this.graphql.request<{
+        economicResource: {
+          onhandQuantity: { hasNumericalValue: string | number } | null;
+          previous: { id: string; note: string | null }[] | null;
+        } | null;
+      }>(GQL.RESOURCE_PREVIOUS_EVENTS, { id: resourceId });
+      const resource = res.data?.economicResource;
+      const event = resource?.previous?.find(e => e.note?.includes(`(${marker})`));
+      return event ? { eventId: event.id, onhand: Number(resource!.onhandQuantity?.hasNumericalValue ?? 0) } : null;
+    } catch {
+      return null;
+    }
   }
 
   // ─── Create Machine ────────────────────────────────────────────────
@@ -666,4 +699,28 @@ export class ResourceClient {
     });
     if (res.errors?.length) throw new GraphQLRequestError(res.errors, "rejectProposal failed");
   }
+}
+
+type AddUnitsData = {
+  createEconomicEvent: {
+    economicEvent: {
+      id: string;
+      resourceInventoriedAs: { id: string; onhandQuantity: { hasNumericalValue: string | number } | null };
+    };
+  };
+};
+
+/** Failures after which the write may or may not have been committed. */
+function isAmbiguous(error: unknown): boolean {
+  if (!(error instanceof GraphQLRequestError)) return false;
+  return error.graphQLErrors.some(e => {
+    const ext = (e.extensions ?? {}) as { code?: string; httpStatus?: number };
+    return ext.code === "NETWORK_ERROR" || ext.code === "INVALID_RESPONSE" || (ext.httpStatus ?? 0) >= 500;
+  });
+}
+
+function randomMarker(): string {
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
 }
