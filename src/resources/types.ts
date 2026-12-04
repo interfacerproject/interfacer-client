@@ -11,6 +11,8 @@ export interface CreateProjectParams {
   /** Pre-created process ID (avoids duplicate process creation) */
   processId?: string;
   metadata?: Record<string, unknown>;
+  /** Units the owner holds, a whole number from 1 (default 1). */
+  quantity?: number;
 }
 
 export interface ProjectFilter {

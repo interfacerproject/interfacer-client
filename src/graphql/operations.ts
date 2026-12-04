@@ -471,18 +471,36 @@ export const CREATE_PROJECT = gql`
   mutation CreateProject(
     $name: String! $note: String! $metadata: JSONObject $agent: ID!
     $creationTime: DateTime! $location: ID $tags: [URI!] $resourceSpec: ID!
-    $oneUnit: ID! $images: [IFile!] $repo: String $process: ID! $license: String!
+    $oneUnit: ID! $quantity: Decimal! $images: [IFile!] $repo: String $process: ID! $license: String!
   ) {
     createEconomicEvent(
       event: {
         action: "produce" provider: $agent receiver: $agent outputOf: $process
         hasPointInTime: $creationTime resourceClassifiedAs: $tags
-        resourceConformsTo: $resourceSpec resourceQuantity: { hasNumericalValue: 1 hasUnit: $oneUnit }
+        resourceConformsTo: $resourceSpec resourceQuantity: { hasNumericalValue: $quantity hasUnit: $oneUnit }
         toLocation: $location resourceMetadata: $metadata
       }
       newInventoriedResource: { name: $name note: $note images: $images repo: $repo license: $license }
     ) {
       economicEvent { id resourceInventoriedAs { id name } }
+    }
+  }
+`;
+
+// More units of a resource the owner already holds: a produce event on the
+// existing resource increments its on-hand and accounting quantities.
+export const ADD_RESOURCE_UNITS = gql`
+  mutation AddResourceUnits(
+    $agent: ID! $process: ID! $resource: ID! $quantity: Decimal! $unit: ID! $now: DateTime!
+  ) {
+    createEconomicEvent(
+      event: {
+        action: "produce" outputOf: $process provider: $agent receiver: $agent
+        hasPointInTime: $now resourceInventoriedAs: $resource
+        resourceQuantity: { hasNumericalValue: $quantity hasUnit: $unit }
+      }
+    ) {
+      economicEvent { id resourceInventoriedAs { id onhandQuantity { hasNumericalValue } } }
     }
   }
 `;
