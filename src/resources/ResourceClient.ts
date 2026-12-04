@@ -24,6 +24,10 @@ export interface MetadataPatchResult {
   metadataHash: string;
 }
 
+function assertWholeUnits(value: unknown, name: string): asserts value is number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1)
+    throw new RangeError(`${name} must be a whole number from 1`);
+}
 function isMetadataMap(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) &&
     (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
@@ -80,6 +84,8 @@ export interface CreateProjectParams {
   /** Pre-created process ID (avoids duplicate process creation) */
   processId?: string;
   metadata?: Record<string, unknown>;
+  /** Units the owner holds, a whole number from 1 (default 1). */
+  quantity?: number;
 }
 
 export interface CreateMachineParams {
@@ -193,6 +199,8 @@ export class ResourceClient {
   // ─── Create Project (Design, Product, Service) ─────────────────────
 
   async createProject(params: CreateProjectParams & { projectType: ProjectType }): Promise<{ id: string; name: string }> {
+    const quantity = params.quantity ?? 1;
+    assertWholeUnits(quantity, "quantity");
     const vars = await this.getInstanceVars();
     const specId = this.specIdForType(vars, params.projectType);
     if (!specId) throw new Error(`${params.projectType} spec ID not found in instance variables or config`);
@@ -213,6 +221,7 @@ export class ResourceClient {
       location: locationId,
       resourceSpec: specId,
       oneUnit: vars.unitOne,
+      quantity,
       images: params.images || [],
       repo: params.repo || "",
       process: processId,
@@ -230,6 +239,36 @@ export class ResourceClient {
 
     if (res.errors?.length) throw new GraphQLRequestError(res.errors, "createProject failed");
     return res.data!.createEconomicEvent.economicEvent.resourceInventoriedAs;
+  }
+
+  /**
+   * Record that the owner now holds `units` more of a resource (e.g. a new
+   * batch of a product): one produce event on the existing resource, output of
+   * a new process the owner controls. Zenflows refuses it unless the signer is
+   * the resource's owner and custodian. Products use the instance's unitOne.
+   */
+  async addUnits(resourceId: string, units: number): Promise<{ eventId: string; onhand: number }> {
+    assertWholeUnits(units, "units");
+    const vars = await this.getInstanceVars();
+    const process = await this.createProcess(`production of ${units} more units`);
+    const res = await this.graphql.request<{
+      createEconomicEvent: {
+        economicEvent: {
+          id: string;
+          resourceInventoriedAs: { id: string; onhandQuantity: { hasNumericalValue: string | number } | null };
+        };
+      };
+    }>(GQL.ADD_RESOURCE_UNITS, {
+      agent: this.userId,
+      process,
+      resource: resourceId,
+      quantity: units,
+      unit: vars.unitOne,
+      now: new Date().toISOString(),
+    });
+    if (res.errors?.length) throw new GraphQLRequestError(res.errors, "addUnits failed");
+    const event = res.data!.createEconomicEvent.economicEvent;
+    return { eventId: event.id, onhand: Number(event.resourceInventoriedAs.onhandQuantity?.hasNumericalValue ?? 0) };
   }
 
   // ─── Create Machine ────────────────────────────────────────────────

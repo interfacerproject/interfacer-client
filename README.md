@@ -108,6 +108,11 @@ const project = await client.resources.createProject({
   license: "CERN-OHL-S-2.0",
 });
 
+// A product: quantity = units the owner holds (whole number, default 1)
+const lamp = await client.resources.createProject({ projectType: "PRODUCT", name: "Lamp", quantity: 12 });
+// Later batches: produce more units of the same product (owner only)
+const { onhand } = await client.resources.addUnits(lamp.id, 5); // onhand: 17
+
 const machine = await client.resources.createMachine({
   name: "CNC Router",
   metadata: { specs: "..." },
