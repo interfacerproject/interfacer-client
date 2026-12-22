@@ -40,7 +40,7 @@ for (const line of envContent.split("\n")) {
 }
 
 const DPP_URL = process.env.NEXT_PUBLIC_DPP_URL || `${BASE_URL}/interfacer-dpp`;
-const FEEDBACK_URL = process.env.NEXT_PUBLIC_FEEDBACK_URL || "https://feedback.dpp-dev.ddns.dyne.org";
+const FEEDBACK_URL = process.env.NEXT_PUBLIC_FEEDBACK_URL || "https://feedback.dtec.ddns.dyne.org";
 const STL_FILE_PATH = "/Users/alcibiade/Desktop/incastro_mobile.stl";
 const DPP_SIGN_SCRIPT = readFileSync(join(REPO_ROOT, "src", "zenflows-crypto", "src", "sign_graphql.zen"), "utf8");
 const NOMINATIM_URL = "https://nominatim.openstreetmap.org/search";

@@ -27,7 +27,7 @@ export interface InterfacerConfig {
    * automatically using well-known paths. Individual URLs can still be
    * overridden if needed.
    *
-   * Example: "https://proxy.dpp-dev.ddns.dyne.org"
+   * Example: "https://proxy.dtec.ddns.dyne.org"
    */
   proxyUrl?: string;
 
@@ -122,9 +122,9 @@ export interface DerivedEndpoints {
  * Derive all service endpoints from a proxy base URL using well-known paths.
  *
  * @example
- * const endpoints = deriveEndpointsFromProxy("https://proxy.dpp-dev.ddns.dyne.org");
- * // endpoints.zenflowsUrl === "https://proxy.dpp-dev.ddns.dyne.org/zenflows/api"
- * // endpoints.dppUrl      === "https://proxy.dpp-dev.ddns.dyne.org/interfacer-dpp"
+ * const endpoints = deriveEndpointsFromProxy("https://proxy.dtec.ddns.dyne.org");
+ * // endpoints.zenflowsUrl === "https://proxy.dtec.ddns.dyne.org/zenflows/api"
+ * // endpoints.dppUrl      === "https://proxy.dtec.ddns.dyne.org/interfacer-dpp"
  */
 export function deriveEndpointsFromProxy(proxyUrl: string): DerivedEndpoints {
   const base = proxyUrl.replace(/\/$/, "");

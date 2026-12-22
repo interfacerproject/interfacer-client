@@ -1,7 +1,7 @@
 /**
  * Real integration tests against the dev backend.
  *
- * These tests exercise the full lifecycle against proxy.dpp-dev.ddns.dyne.org.
+ * These tests exercise the full lifecycle against proxy.dtec.ddns.dyne.org.
  * Requires a .env file with real credentials (not committed).
  *
  * In CI: values come from GitHub Secrets.
